@@ -25,6 +25,19 @@ mkdir -p Sources/CWhisper/include
 cp "$WHISPER/include/whisper.h" "$WHISPER"/ggml/include/{ggml.h,ggml-cpu.h,ggml-backend.h,ggml-alloc.h} Sources/CWhisper/include/
 
 # 2. The app and its checks.
+# Command Line Tools 27.2 ships an SDK whose SwiftUI needs a compiler plugin (SwiftUIMacros)
+# that only comes with full Xcode. Without Xcode, fall back to the newest installed SDK that
+# doesn't need it, so the project still builds with Command Line Tools alone.
+if [ -z "${SDKROOT:-}" ]; then
+    SDK=$(xcrun --show-sdk-path)
+    PLUGINS="$(dirname "$(xcrun -f swiftc)")/../lib/swift/host/plugins"
+    needs_plugin() { grep -q 'type: "StateMacro"' "$1"/System/Library/Frameworks/SwiftUICore.framework/Versions/A/Modules/SwiftUICore.swiftmodule/arm64e-apple-macos.swiftinterface 2>/dev/null; }
+    if needs_plugin "$SDK" && ! ls "$PLUGINS"/*SwiftUIMacros* >/dev/null 2>&1; then
+        for alt in $(ls -d "$(dirname "$SDK")"/MacOSX[0-9]*.sdk 2>/dev/null | sort -rV); do
+            if ! needs_plugin "$alt"; then export SDKROOT="$alt"; echo "Building against $(basename "$alt") (the default SDK needs Xcode)"; break; fi
+        done
+    fi
+fi
 swift build -c release
 .build/release/MurmurCheck
 .build/release/Murmur --self-test

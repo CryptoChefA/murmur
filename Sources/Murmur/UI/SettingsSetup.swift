@@ -20,6 +20,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.contextNames) private var contextNames = true
     @AppStorage(Prefs.Key.learnWords) private var learnWords = true
     @AppStorage(Prefs.Key.editKey) private var editKey = "rightOption"
+    @AppStorage(Prefs.Key.secondHotkey) private var secondHotkey = "rightCommand"
     @AppStorage(Prefs.Key.shortcuts) private var shortcuts = true
     @AppStorage(Prefs.Key.updateChecks) private var updateChecks = true
     @AppStorage(Prefs.Key.avoidBluetoothMic) private var avoidBluetoothMic = true
@@ -43,6 +44,14 @@ struct SettingsView: View {
                     SettingRow(title: "Dictation key", detail: "Hold to talk, release to insert.") {
                         Picker("Dictation key", selection: $hotkey) {
                             ForEach(Hotkey.choices) { Text($0.label).tag($0.id) }
+                        }
+                        .labelsHidden().fixedSize().frame(width: 190, alignment: .trailing)
+                    }
+                    RowDivider()
+                    SettingRow(title: "Second key", detail: "Also starts a dictation. For an external keyboard, where Fn often doesn't reach the Mac. Pressing it with another key, like ⌘C, is left alone.") {
+                        Picker("Second key", selection: $secondHotkey) {
+                            Text("None").tag("none")
+                            ForEach(Hotkey.choices.filter { $0.id != hotkey && $0.id != editKey }) { Text($0.label).tag($0.id) }
                         }
                         .labelsHidden().fixedSize().frame(width: 190, alignment: .trailing)
                     }
@@ -163,7 +172,7 @@ struct SettingsView: View {
                     SettingRow(title: "Edit by voice", detail: "Select some text, hold this key, and say how to change it: “make this shorter”, “turn this into a list”.") {
                         Picker("Edit by voice", selection: $editKey) {
                             Text("Off").tag("none")
-                            ForEach(Hotkey.choices.filter { $0.id != hotkey }) { Text($0.label).tag($0.id) }
+                            ForEach(Hotkey.choices.filter { $0.id != hotkey && $0.id != secondHotkey }) { Text($0.label).tag($0.id) }
                         }
                         .labelsHidden().fixedSize().frame(width: 190, alignment: .trailing)
                     }
@@ -239,6 +248,7 @@ struct SettingsView: View {
         }
         .onChange(of: hotkey) { _, _ in Dictation.shared.reloadHotkey() }
         .onChange(of: editKey) { _, _ in Dictation.shared.reloadHotkey() }
+        .onChange(of: secondHotkey) { _, _ in Dictation.shared.reloadHotkey() }
         .onChange(of: shortcuts) { _, on in Shortcuts.shared.apply(enabled: on) }
         .onChange(of: cleanupEngine) { _, _ in loadCloudFields() }
         .onChange(of: idleMinutes) { _, value in WhisperEngine.shared.idleMinutes = value }

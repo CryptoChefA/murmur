@@ -55,6 +55,8 @@ final class Dictation {
 
     let pill = PillModel()
     let hotkey = Hotkey()
+    /// The same job on another key, for an external keyboard whose Fn the Mac never sees.
+    let hotkey2 = Hotkey()
     /// A second key: hold it with text selected and say how to change it.
     let editHotkey = Hotkey()
     var onStateChange: (() -> Void)?
@@ -94,7 +96,7 @@ final class Dictation {
     var isBusy: Bool { state != .idle }
     var paused = false {
         didSet {
-            if paused { hotkey.stop(); editHotkey.stop() } else { hotkey.start(choiceID: Prefs.hotkey); startEditKey() }
+            if paused { hotkey.stop(); hotkey2.stop(); editHotkey.stop() } else { hotkey.start(choiceID: Prefs.hotkey); startSecondKey(); startEditKey() }
         }
     }
 
@@ -107,13 +109,32 @@ final class Dictation {
         hotkey.onDown = { [weak self] in self?.keyDown() }
         hotkey.onUp = { [weak self] in self?.keyUp() }
         hotkey.onEscape = { [weak self] in self?.cancel() }
+        hotkey.onChord = { [weak self] in self?.chord() }
+        hotkey2.onDown = { [weak self] in self?.keyDown() }
+        hotkey2.onUp = { [weak self] in self?.keyUp() }
+        hotkey2.onChord = { [weak self] in self?.chord() }
+        editHotkey.onChord = { [weak self] in self?.chord() }
         editHotkey.onDown = { [weak self] in self?.editDown() }
         editHotkey.onUp = { [weak self] in self?.editUp() }
     }
 
     func start() {
         hotkey.start(choiceID: Prefs.hotkey)
+        startSecondKey()
         startEditKey()
+    }
+
+    private func startSecondKey() {
+        let key = Prefs.secondHotkey
+        // The edit key keeps its own job if the two were ever set the same.
+        if key == "none" || key == Prefs.hotkey || key == Prefs.editKey { hotkey2.stop() } else { hotkey2.start(choiceID: key) }
+    }
+
+    /// A key was pressed while the dictation key was held, like Command-C with Right Command:
+    /// that was a shortcut. Drop the dictation quietly, as if the key had never been pressed.
+    private func chord() {
+        guard state == .holding || state == .armed, Date().timeIntervalSince(pressedAt) < 1.5 else { return }
+        cancel(silently: true)
     }
 
     private func startEditKey() {
@@ -126,6 +147,7 @@ final class Dictation {
     func reloadHotkey() {
         guard !paused, !isBusy else { return }
         hotkey.start(choiceID: Prefs.hotkey)
+        startSecondKey()
         startEditKey()
     }
 
@@ -264,7 +286,13 @@ final class Dictation {
         pill.started = Date()
         pill.phase = .listening(handsFree: handsFree)
         hotkey.watchEscape(true)
-        if Prefs.sounds { NSSound(named: "Tink")?.play() }
+        // A moment later, so a shortcut like Command-C on the dictation key makes no sound.
+        if Prefs.sounds {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, self.isRecording else { return }
+                NSSound(named: "Tink")?.play()
+            }
+        }
 
         // Load the model while the user is still talking.
         WhisperEngine.shared.idleMinutes = Prefs.idleMinutes

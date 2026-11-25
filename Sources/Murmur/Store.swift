@@ -33,6 +33,7 @@ enum Prefs {
             Key.updateChecks: true,
             Key.avoidBluetoothMic: true,
             Key.whileDictating: "pause",
+            Key.secondHotkey: "rightCommand",
         ])
     }
 
@@ -73,6 +74,8 @@ enum Prefs {
         static let avoidBluetoothMic = "avoidBluetoothMic"
         /// What happens to music while dictating: "pause", "lower" or "off".
         static let whileDictating = "whileDictating"
+        /// A second key that also starts a dictation, for keyboards whose Fn the Mac never sees. "none" for off.
+        static let secondHotkey = "secondHotkey"
         static let didOnboard = "didOnboard"
     }
 
@@ -93,6 +96,14 @@ enum Prefs {
     static var contextNames: Bool { defaults.bool(forKey: Key.contextNames) }
     static var learnWords: Bool { defaults.bool(forKey: Key.learnWords) }
     static var editKey: String { defaults.string(forKey: Key.editKey) ?? "rightOption" }
+    static var secondHotkey: String { defaults.string(forKey: Key.secondHotkey) ?? "none" }
+    /// The keys that start a dictation, as people read them: "Fn (Globe) or Right Command ⌘".
+    static var dictationKeysLabel: String {
+        let second = secondHotkey
+        let first = Hotkey.choice(hotkey).label
+        guard second != "none", second != hotkey, second != editKey else { return first }
+        return first + " or " + Hotkey.choice(second).label
+    }
     static var micUID: String { defaults.string(forKey: Key.micUID) ?? "" }
 
     /// English-only models can't be asked for anything else.

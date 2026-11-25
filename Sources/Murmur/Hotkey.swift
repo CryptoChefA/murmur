@@ -22,9 +22,13 @@ final class Hotkey {
     var onDown: (() -> Void)?
     var onUp: (() -> Void)?
     var onEscape: (() -> Void)?
+    /// Another key was pressed while this one was held: it's a shortcut, not a dictation.
+    var onChord: (() -> Void)?
 
     private var monitors: [Any] = []
     private var escapeMonitors: [Any] = []
+    /// Only exist while the key is held, so nothing watches typing otherwise.
+    private var chordMonitors: [Any] = []
     private var isDown = false
     private var choice = Hotkey.choices[0]
 
@@ -40,6 +44,7 @@ final class Hotkey {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         watchEscape(false)
+        watchChord(false)
         isDown = false
     }
 
@@ -57,11 +62,26 @@ final class Hotkey {
         }) { escapeMonitors.append(m) }
     }
 
+    private func watchChord(_ on: Bool) {
+        chordMonitors.forEach(NSEvent.removeMonitor)
+        chordMonitors = []
+        guard on else { return }
+        // Esc while holding is a cancel, which has its own handling.
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            if event.keyCode != 53 { self?.onChord?() }
+        }) { chordMonitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            if event.keyCode != 53 { self?.onChord?() }
+            return event
+        }) { chordMonitors.append(m) }
+    }
+
     private func flagsChanged(_ event: NSEvent) {
         guard event.keyCode == choice.keyCode else { return }
         let down = event.modifierFlags.contains(choice.flag)
         guard down != isDown else { return }
         isDown = down
+        watchChord(down)
         down ? onDown?() : onUp?()
     }
 }

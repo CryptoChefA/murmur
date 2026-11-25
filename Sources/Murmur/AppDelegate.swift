@@ -137,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         toggle.target = self
         toggle.isEnabled = !dictation.paused
         menu.addItem(toggle)
-        let hint = NSMenuItem(title: dictation.paused ? "Paused" : "Or hold \(key) and speak", action: nil, keyEquivalent: "")
+        let hint = NSMenuItem(title: dictation.paused ? "Paused" : "Or hold \(Prefs.dictationKeysLabel) and speak", action: nil, keyEquivalent: "")
         hint.isEnabled = false
         menu.addItem(hint)
         menu.addItem(.separator())

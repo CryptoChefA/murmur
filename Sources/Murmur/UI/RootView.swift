@@ -129,6 +129,14 @@ struct RootView: View {
 private struct Sidebar: View {
     @EnvironmentObject private var nav: Navigation
     @AppStorage(Prefs.Key.hotkey) private var hotkey = "fn"
+    @AppStorage(Prefs.Key.secondHotkey) private var secondHotkey = "rightCommand"
+    @AppStorage(Prefs.Key.editKey) private var editKey = "rightOption"
+
+    private var keysLabel: String {
+        let first = Hotkey.choice(hotkey).label
+        guard secondHotkey != "none", secondHotkey != hotkey, secondHotkey != editKey else { return first }
+        return first + " or " + Hotkey.choice(secondHotkey).label
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -148,7 +156,8 @@ private struct Sidebar: View {
             }
             Spacer()
             VStack(alignment: .leading, spacing: 3) {
-                Text("Hold \(Hotkey.choice(hotkey).label)")
+                Text("Hold \(keysLabel)")
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.system(size: 11, weight: .medium))
                 Text("Double-tap for hands-free")
                     .font(.system(size: 11))
