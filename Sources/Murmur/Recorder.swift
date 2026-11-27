@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import IOKit
 import MurmurCore
 
 /// Captures the microphone as 16 kHz mono floats, through Core Audio's own input unit.
@@ -106,6 +107,9 @@ final class Recorder {
         return result
     }
 
+    /// How many 16 kHz samples have been captured so far. Safe to call while recording.
+    var count: Int { lock.lock(); defer { lock.unlock() }; return samples.count }
+
     /// A copy of part of the recording so far. Safe to call while recording.
     func slice(_ range: Range<Int>) -> [Float] {
         lock.lock(); defer { lock.unlock() }
@@ -115,12 +119,21 @@ final class Recorder {
 
     /// The microphone to open: the one picked in Settings if it is connected, otherwise the
     /// system default, except that a Bluetooth headset is passed over for the Mac's own
-    /// microphone when that setting is on.
+    /// microphone when that setting is on. With the lid closed the Mac's microphone is switched
+    /// off by macOS and records silence, so then the headset is used after all.
     static func chooseDevice(uid: String) -> AudioDeviceID? {
-        if !uid.isEmpty, let picked = AudioDevices.id(forUID: uid) { return picked }
-        guard let fallback = AudioDevices.defaultInput else { return AudioDevices.builtInInput }
-        if Prefs.defaults.bool(forKey: Prefs.Key.avoidBluetoothMic), AudioDevices.isBluetooth(fallback),
+        let lidClosed = AudioDevices.lidClosed
+        if !uid.isEmpty, let picked = AudioDevices.id(forUID: uid),
+           !(lidClosed && AudioDevices.isBuiltIn(picked)) { return picked }
+        guard let fallback = AudioDevices.defaultInput else { return lidClosed ? nil : AudioDevices.builtInInput }
+        if !lidClosed, Prefs.defaults.bool(forKey: Prefs.Key.avoidBluetoothMic), AudioDevices.isBluetooth(fallback),
            let builtIn = AudioDevices.builtInInput { return builtIn }
+        // Lid closed with the built-in microphone as the default: use the best real microphone
+        // plugged in or paired (a headset, a USB mic), never a phone, a virtual device or a meeting app's loopback.
+        if lidClosed, AudioDevices.isBuiltIn(fallback) {
+            return AudioDevices.inputs().map(\.id).filter { AudioDevices.rank($0) > 0 }
+                .max { AudioDevices.rank($0) < AudioDevices.rank($1) } ?? fallback
+        }
         return fallback
     }
 
@@ -214,6 +227,29 @@ enum AudioDevices {
     }
 
     static func name(of id: AudioDeviceID) -> String? { string(id, kAudioObjectPropertyName) }
+
+    static func isBuiltIn(_ id: AudioDeviceID) -> Bool { transport(id) == kAudioDeviceTransportTypeBuiltIn }
+
+    /// How good a stand-in a microphone is when the built-in one is off. 0 means never pick it:
+    /// iPhone Continuity mics (silent unless the phone is ready), virtual and aggregate devices.
+    static func rank(_ id: AudioDeviceID) -> Int {
+        switch transport(id) {
+        case kAudioDeviceTransportTypeUSB: return 4
+        case kAudioDeviceTransportTypeThunderbolt, kAudioDeviceTransportTypeFireWire, kAudioDeviceTransportTypePCI: return 4
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return 3
+        case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort: return 2
+        default: return 0
+        }
+    }
+
+    /// True when a MacBook's lid is closed (clamshell mode), which switches its microphone off.
+    static var lidClosed: Bool {
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard root != 0 else { return false }
+        defer { IOObjectRelease(root) }
+        let value = IORegistryEntryCreateCFProperty(root, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+        return (value as? Bool) ?? false
+    }
 
     static var defaultInputIsBluetooth: Bool {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,

@@ -13,6 +13,16 @@ enum CommandLineMode {
             exit(0)
         }
 
+        if arguments.contains("--which-mic") {
+            // Which microphone a dictation would open now, without opening it.
+            Prefs.register()
+            let chosen = Recorder.chooseDevice(uid: Prefs.micUID)
+            print("lid closed: \(AudioDevices.lidClosed)")
+            print("default input: \(AudioDevices.defaultInput.flatMap(AudioDevices.name(of:)) ?? "none")")
+            print("would use: \(chosen.flatMap(AudioDevices.name(of:)) ?? "none")")
+            exit(0)
+        }
+
         if arguments.contains("--self-test") {
             // Checks for the routines that live in the app rather than in MurmurCore.
             var failures = 0
@@ -55,6 +65,7 @@ enum CommandLineMode {
         let language = value("--language") ?? "en"
         let prompt = value("--prompt") ?? ""
         let repeats = Int(value("--repeat") ?? "1") ?? 1
+        if arguments.contains("--careful") { WhisperEngine.forceCareful = true } else if arguments.contains("--fast") { WhisperEngine.forceCareful = false }
         let cleanup = value("--cleanup").flatMap(CleanupLevel.init(rawValue:))
 
         if let margin = value("--ctx-margin").flatMap(Int.init) { WhisperEngine.contextMargin = margin }

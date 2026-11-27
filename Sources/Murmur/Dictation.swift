@@ -69,6 +69,7 @@ final class Dictation {
         didSet {
             if state == .idle {
                 editing = false; pill.editing = false
+                stopPartials()
                 if oldValue != .idle { WhisperEngine.shared.end(); MediaControl.shared.dictationEnded() }
             }
             onStateChange?()
@@ -76,6 +77,16 @@ final class Dictation {
     }
     private var editing = false
     private var micUsed = ""
+
+    // Words shown under the orb while you talk.
+    /// Text of phrases already finished (cut at a pause).
+    private var heardSoFar = ""
+    /// A quick reading of the phrase still being spoken, redone about once a second.
+    private var partial = ""
+    private var partialTimer: Timer?
+    private var partialBusy = false
+    private var phrasesPending = 0
+    private var partialUpTo = 0
     private var selection = ""
     /// Names read from the text box in front, for this dictation only.
     private var screenNames: [String] = []
@@ -270,6 +281,7 @@ final class Dictation {
         phraseTasks = []
         phraseStart = 0
         pill.live = ""
+        heardSoFar = ""; partial = ""; phrasesPending = 0; partialUpTo = 0
         pill.reach = Prefs.whisperMode ? 0.14 : 0.30
         // A correction made since the last dictation is noticed now, before anything new is typed.
         Learner.review()
@@ -286,6 +298,7 @@ final class Dictation {
         pill.started = Date()
         pill.phase = .listening(handsFree: handsFree)
         hotkey.watchEscape(true)
+        startPartials()
         // A moment later, so a shortcut like Command-C on the dictation key makes no sound.
         if Prefs.sounds {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
@@ -317,13 +330,71 @@ final class Dictation {
         let task = transcribePhrase(samples, after: phraseTasks.last)
         phraseTasks.append(task)
         guard Prefs.livePreview, !editing else { return }
+        phrasesPending += 1
         Task { [weak self] in
             let text = await task.value
             await MainActor.run { [weak self] in
-                guard let self, self.isRecording, !text.isEmpty else { return }
-                self.pill.live = String((self.pill.live + " " + text).trimmingCharacters(in: .whitespaces).suffix(64))
+                guard let self else { return }
+                self.phrasesPending -= 1
+                guard self.isRecording else { return }
+                // The finished phrase replaces its quick reading.
+                if !text.isEmpty { self.heardSoFar = (self.heardSoFar + " " + text).trimmingCharacters(in: .whitespaces) }
+                self.partial = ""
+                self.showLive()
             }
         }
+    }
+
+    // MARK: - Words as you speak
+
+    private func startPartials() {
+        stopPartials()
+        guard Prefs.livePreview, !editing else { return }
+        // Only exists while a dictation is running.
+        let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in self?.readAhead() }
+        RunLoop.main.add(timer, forMode: .common)
+        partialTimer = timer
+    }
+
+    private func stopPartials() {
+        partialTimer?.invalidate()
+        partialTimer = nil
+    }
+
+    /// Transcribes what has been said since the last pause, quickly, just for showing.
+    /// The text that gets typed still comes from the full transcription at the end.
+    private func readAhead() {
+        guard isRecording, !partialBusy, phrasesPending == 0 else { return }
+        let end = recorder.count
+        let start = max(phraseStart, end - 16_000 * 20)
+        // Wait for at least 0.6 s of speech, and for something new since the last reading.
+        guard end - start >= 9_600, end - partialUpTo >= 6_400 else { return }
+        partialUpTo = end
+        let samples = prepared(recorder.slice(start..<end))
+        var peak: Float = 0
+        for v in samples { peak = max(peak, abs(v)) }
+        guard peak > 0.02 else { return }
+        partialBusy = true
+        let from = phraseStart
+        let prompt = [glossary, String(heardSoFar.suffix(200))].filter { !$0.isEmpty }.joined(separator: " ")
+        let model = ModelCatalog.path(for: Prefs.modelID), language = Prefs.language
+        Task { [weak self] in
+            let text = (try? await WhisperEngine.shared.transcribe(samples: samples, modelPath: model, language: language,
+                                                                   prompt: prompt, quick: true)) ?? ""
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.partialBusy = false
+                // Too late: you stopped, or a pause already finished this phrase properly.
+                guard self.isRecording, self.phraseStart == from, !TextRules.isHallucination(text) else { return }
+                self.partial = text
+                self.showLive()
+            }
+        }
+    }
+
+    private func showLive() {
+        let all = (heardSoFar + " " + partial).trimmingCharacters(in: .whitespaces)
+        pill.live = String(all.suffix(64))
     }
 
     /// Quiet speech is lifted to a normal level before the speech model hears it.
@@ -370,6 +441,7 @@ final class Dictation {
 
     func finish() {
         guard isRecording else { return }
+        stopPartials()
         armedTimeout?.cancel(); limit?.cancel()
         let captured = recorder.stop()
         let seconds = Double(captured.samples.count) / 16_000

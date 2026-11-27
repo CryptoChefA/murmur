@@ -21,6 +21,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.learnWords) private var learnWords = true
     @AppStorage(Prefs.Key.editKey) private var editKey = "rightOption"
     @AppStorage(Prefs.Key.secondHotkey) private var secondHotkey = "rightCommand"
+    @AppStorage(Prefs.Key.decoding) private var decoding = "fast"
     @AppStorage(Prefs.Key.shortcuts) private var shortcuts = true
     @AppStorage(Prefs.Key.updateChecks) private var updateChecks = true
     @AppStorage(Prefs.Key.avoidBluetoothMic) private var avoidBluetoothMic = true
@@ -64,6 +65,14 @@ struct SettingsView: View {
                         Toggle("Transcribe while speaking", isOn: $streaming).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                     RowDivider()
+                    SettingRow(title: "Transcription", detail: "Careful weighs several readings of each sentence before choosing one. About a fifth slower. In tests with clear speech it made no difference; it may help with accents or mumbling.") {
+                        Picker("Transcription", selection: $decoding) {
+                            Text("Fast").tag("fast")
+                            Text("Careful").tag("careful")
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }
+                    RowDivider()
                     SettingRow(title: "Microphone") {
                         Picker("Microphone", selection: $micUID) {
                             Text("System default").tag("")
@@ -98,7 +107,7 @@ struct SettingsView: View {
                         .labelsHidden().fixedSize().frame(width: 190, alignment: .trailing)
                     }
                     RowDivider()
-                    SettingRow(title: "Show words as you speak", detail: "Each phrase appears under the orb at the pause after it, so you can see it's keeping up.") {
+                    SettingRow(title: "Show words as you speak", detail: "Your words appear under the orb about once a second while you talk. What gets typed is still the full, careful pass when you finish. Uses more power while you talk.") {
                         Toggle("Show words as you speak", isOn: $livePreview).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                     RowDivider()
@@ -113,7 +122,7 @@ struct SettingsView: View {
                         .labelsHidden().fixedSize().frame(width: 190, alignment: .trailing)
                     }
                     RowDivider()
-                    SettingRow(title: "Keep music smooth on Bluetooth", detail: "Uses the Mac's own microphone when the default one is a Bluetooth headset. Opening a headset's microphone drops its sound to call quality.") {
+                    SettingRow(title: "Keep music smooth on Bluetooth", detail: "Uses the Mac's own microphone when the default one is a Bluetooth headset, because opening a headset's microphone drops its sound to call quality. With the lid closed the headset is used, since the Mac's microphone is off.") {
                         Toggle("Keep music smooth on Bluetooth", isOn: $avoidBluetoothMic).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                     RowDivider()

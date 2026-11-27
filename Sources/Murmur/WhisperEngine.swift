@@ -36,6 +36,12 @@ final class WhisperEngine: @unchecked Sendable {
     static var contextMargin = 200
     static var contextFloor = 512
 
+    /// Careful decoding: weigh several candidate sentences (beam search) instead of taking the
+    /// first guess for each word. Slower, fewer mistakes. Read from Settings on every run.
+    static var careful: Bool { Prefs.defaults.string(forKey: Prefs.Key.decoding) == "careful" }
+    /// Set by the command line to compare the two without touching Settings.
+    static var forceCareful: Bool?
+
     private init() {
         // ggml's Metal backend otherwise starts a loop that wakes every 5 ms for the life of the
         // process to keep GPU memory wired. Murmur unloads the model when idle, so it gains
@@ -63,11 +69,12 @@ final class WhisperEngine: @unchecked Sendable {
         }
     }
 
-    func transcribe(samples: [Float], modelPath: String, language: String, prompt: String) async throws -> String {
+    /// `quick` always takes the fast path, for the words shown while you're still talking.
+    func transcribe(samples: [Float], modelPath: String, language: String, prompt: String, quick: Bool = false) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
-                    continuation.resume(returning: try self.run(samples, modelPath, language, prompt))
+                    continuation.resume(returning: try self.run(samples, modelPath, language, prompt, quick: quick))
                 } catch {
                     continuation.resume(throwing: error)
                 }
@@ -138,7 +145,7 @@ final class WhisperEngine: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + idleMinutes * 60, execute: work)
     }
 
-    private func run(_ input: [Float], _ path: String, _ language: String, _ prompt: String) throws -> String {
+    private func run(_ input: [Float], _ path: String, _ language: String, _ prompt: String, quick: Bool = false) throws -> String {
         let ctx = try load(path)
         // During a dictation the session decides; outside one (command-line use) release after.
         defer { if !inSession { scheduleUnload() } }
@@ -148,7 +155,9 @@ final class WhisperEngine: @unchecked Sendable {
         let minimum = 16_000 + 1_600
         if samples.count < minimum { samples.append(contentsOf: [Float](repeating: 0, count: minimum - samples.count)) }
 
-        var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
+        let careful = !quick && (WhisperEngine.forceCareful ?? WhisperEngine.careful)
+        var params = whisper_full_default_params(careful ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY)
+        if careful { params.beam_search.beam_size = 5 }
         params.n_threads = Int32(max(2, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
         params.print_progress = false
         params.print_realtime = false

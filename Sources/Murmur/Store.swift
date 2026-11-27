@@ -34,6 +34,7 @@ enum Prefs {
             Key.avoidBluetoothMic: true,
             Key.whileDictating: "pause",
             Key.secondHotkey: "rightCommand",
+            Key.decoding: "fast",
         ])
     }
 
@@ -76,6 +77,8 @@ enum Prefs {
         static let whileDictating = "whileDictating"
         /// A second key that also starts a dictation, for keyboards whose Fn the Mac never sees. "none" for off.
         static let secondHotkey = "secondHotkey"
+        /// "fast" takes Whisper's first guess per word; "careful" weighs several (beam search).
+        static let decoding = "decoding"
         static let didOnboard = "didOnboard"
     }
 
