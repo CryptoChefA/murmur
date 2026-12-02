@@ -377,10 +377,11 @@ final class Dictation {
         partialBusy = true
         let from = phraseStart
         let prompt = [glossary, String(heardSoFar.suffix(200))].filter { !$0.isEmpty }.joined(separator: " ")
-        let model = ModelCatalog.path(for: Prefs.modelID), language = Prefs.language
+        let model = ModelCatalog.path(for: Prefs.modelID), language = Prefs.language, hints = hintWords
         Task { [weak self] in
-            let text = (try? await WhisperEngine.shared.transcribe(samples: samples, modelPath: model, language: language,
+            let heard = (try? await WhisperEngine.shared.transcribe(samples: samples, modelPath: model, language: language,
                                                                    prompt: prompt, quick: true)) ?? ""
+            let text = TextRules.stripHintEcho(heard, hints: hints)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.partialBusy = false
@@ -407,6 +408,9 @@ final class Dictation {
         return samples.map { $0 * gain }
     }
 
+    /// Every word given to Whisper as a hint, to catch it typing them back out.
+    private var hintWords: [String] { store.dictionary.map { $0.write } + screenNames }
+
     /// The dictionary's hints plus any names on screen.
     private var glossary: String {
         let names = screenNames.joined(separator: ", ")
@@ -414,15 +418,16 @@ final class Dictation {
     }
 
     private func transcribePhrase(_ samples: [Float], after previous: Task<String, Never>?) -> Task<String, Never> {
-        let glossary = self.glossary
+        let glossary = self.glossary, hints = hintWords
         let samples = prepared(samples)
         let model = ModelCatalog.path(for: Prefs.modelID), language = Prefs.language
         return Task {
             // The end of the previous phrase keeps spelling and punctuation consistent across the cut.
             let before = await previous?.value ?? ""
             let prompt = [glossary, String(before.suffix(200))].filter { !$0.isEmpty }.joined(separator: " ")
-            return (try? await WhisperEngine.shared.transcribe(samples: samples, modelPath: model,
-                                                               language: language, prompt: prompt)) ?? ""
+            let text = (try? await WhisperEngine.shared.transcribe(samples: samples, modelPath: model,
+                                                                   language: language, prompt: prompt)) ?? ""
+            return TextRules.stripHintEcho(text, hints: hints)
         }
     }
 
@@ -470,7 +475,7 @@ final class Dictation {
         let replacements = store.dictionary, snippets = store.snippets, vocabulary = store.vocabulary
         let quiet = captured.peak < (Prefs.whisperMode ? 0.12 : 0.3)
         let isEdit = editing
-        let hints = glossary
+        let hints = glossary, hintList = hintWords
         // Names from the screen go to the on-device model only. They are never sent to a cloud engine.
         let cleanupWords = Prefs.cleanupEngine == .onDevice ? vocabulary + screenNames : vocabulary
         let whole = prepared(captured.samples)
@@ -489,9 +494,9 @@ final class Dictation {
             do {
                 let raw: String
                 if phrases.isEmpty {
-                    raw = try await WhisperEngine.shared.transcribe(
+                    raw = TextRules.stripHintEcho(try await WhisperEngine.shared.transcribe(
                         samples: whole, modelPath: ModelCatalog.path(for: Prefs.modelID),
-                        language: Prefs.language, prompt: hints)
+                        language: Prefs.language, prompt: hints), hints: hintList)
                 } else {
                     var parts: [String] = []
                     for phrase in phrases {

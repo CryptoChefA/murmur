@@ -55,6 +55,65 @@ public enum TextRules {
         return known.contains(n) && s.count < 40
     }
 
+    /// Capitalised words in some text that are probably names: not at the start of a sentence,
+    /// never written in lower case elsewhere in the same text, and not months, days or family words.
+    public static func likelyNames(in text: String, limit: Int = 12) -> [String] {
+        let common: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august", "september",
+                                   "october", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday",
+                                   "saturday", "sunday", "mom", "mum", "dad", "mother", "father", "the", "and", "but", "maybe",
+                                   "okay", "yes", "christmas", "halloween", "today", "tomorrow", "yesterday"]
+        var lower = Set<String>()
+        for raw in text.split(whereSeparator: { !$0.isLetter }) {
+            if let first = raw.first, first.isLowercase { lower.insert(raw.lowercased()) }
+        }
+        var found: [String] = []
+        var seen = Set<String>()
+        var sentenceStart = true
+        for raw in text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }) {
+            let token = String(raw)
+            let word = token.trimmingCharacters(in: CharacterSet.letters.inverted)
+            let startsSentence = sentenceStart
+            sentenceStart = token.hasSuffix(".") || token.hasSuffix("!") || token.hasSuffix("?") || token.hasSuffix(":")
+            guard word.count >= 3, word.count <= 24, let first = word.unicodeScalars.first,
+                  CharacterSet.uppercaseLetters.contains(first),
+                  word.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }),
+                  word != word.uppercased() || word.count <= 5, !startsSentence else { continue }
+            let key = word.lowercased()
+            guard !common.contains(key), !lower.contains(key) else { continue }
+            if seen.insert(key).inserted { found.append(word) }
+            if found.count >= limit { break }
+        }
+        return found
+    }
+
+    /// Removes a list of hint words that Whisper typed back out instead of what was said.
+    /// Whisper is given names and dictionary words as hints; on long or quiet audio it sometimes
+    /// starts its answer by repeating them. A run of four or more short comma-separated items at
+    /// the start, at least half of them hints, is taken to be that echo.
+    public static func stripHintEcho(_ text: String, hints: [String]) -> String {
+        let hintSet = Set(hints.map { normalise($0) }.filter { !$0.isEmpty })
+        guard !hintSet.isEmpty else { return text }
+        var body = text.trimmingCharacters(in: .whitespaces)
+        if body.lowercased().hasPrefix("glossary:") { body = String(body.dropFirst(9)).trimmingCharacters(in: .whitespaces) }
+        var items: [String] = []
+        var rest = Substring(body)
+        while true {
+            // The next item ends at a comma, or at the end of a sentence for the last one.
+            guard let end = rest.firstIndex(where: { $0 == "," || $0 == "." || $0 == "!" || $0 == "?" }) else { break }
+            let item = rest[..<end].trimmingCharacters(in: .whitespaces)
+            guard !item.isEmpty, item.split(separator: " ").count <= 3 else { break }
+            items.append(item)
+            let mark = rest[end]
+            rest = rest[rest.index(after: end)...]
+            if mark != "," { break }
+        }
+        guard items.count >= 4 else { return text }
+        let known = items.filter { hintSet.contains(normalise($0)) }.count
+        guard known * 2 >= items.count else { return text }
+        let kept = rest.trimmingCharacters(in: .whitespaces)
+        return kept
+    }
+
     /// True when the text is the same passage twice over, which is how Whisper fails when its
     /// audio window is cut too close.
     public static func isDoubled(_ s: String) -> Bool {

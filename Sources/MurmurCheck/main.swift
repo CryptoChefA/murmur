@@ -22,6 +22,15 @@ eq("non-speech tags", TextRules.stripNonSpeech("[BLANK_AUDIO] hello (music)"), "
 check("hallucination: thank you", TextRules.isHallucination("Thank you."))
 check("hallucination: empty", TextRules.isHallucination("  "))
 check("not hallucination", !TextRules.isHallucination("Thank you for sending the report over."))
+let echoHints = ["Priya", "Tomas", "Kestrel", "Oakridge", "Marguerite", "Dov"]
+eq("hint echo removed", TextRules.stripHintEcho("Priya, Tomas, Kestrel, Oakridge, Maybe, Dov. I went to the market today.", hints: echoHints),
+   "I went to the market today.")
+eq("glossary echo removed", TextRules.stripHintEcho("Glossary: Priya, Tomas, Kestrel, Oakridge. Hi there.", hints: echoHints), "Hi there.")
+eq("real list kept", TextRules.stripHintEcho("We need eggs, milk, bread, butter and jam.", hints: echoHints), "We need eggs, milk, bread, butter and jam.")
+eq("names in a sentence kept", TextRules.stripHintEcho("Priya, Tomas and I went to Oakridge.", hints: echoHints), "Priya, Tomas and I went to Oakridge.")
+eq("short list kept", TextRules.stripHintEcho("Priya, Tomas, Dov. See you soon.", hints: echoHints), "Priya, Tomas, Dov. See you soon.")
+eq("likely names", TextRules.likelyNames(in: "We met Priya at Oakridge in November. Maybe later. I said maybe, and Dad laughed. Then Project ended, the project was long.").joined(separator: ","),
+   "Priya,Oakridge")
 
 let reps = [
     Replacement(heard: "acme", write: "Acme."),

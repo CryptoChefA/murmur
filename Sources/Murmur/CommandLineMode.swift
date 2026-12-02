@@ -23,6 +23,21 @@ enum CommandLineMode {
             exit(0)
         }
 
+        if arguments.contains("--mic-check") {
+            // Opens the microphone for 1.5 s and reports levels. Nothing is played, kept or transcribed.
+            Prefs.register()
+            let recorder = Recorder()
+            let began = Date()
+            do { try recorder.start(deviceUID: Prefs.micUID) }
+            catch { print("could not open: \(error.localizedDescription)"); exit(1) }
+            let startMs = Int(-began.timeIntervalSinceNow * 1000)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            let (samples, peak) = recorder.stop()
+            let rms = samples.isEmpty ? 0 : sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count))
+            print("start: \(startMs) ms  mic: \(recorder.deviceName)  seconds: \(String(format: "%.2f", Double(samples.count) / 16_000))  peak: \(String(format: "%.3f", peak))  rms: \(String(format: "%.4f", rms))")
+            exit(0)
+        }
+
         if arguments.contains("--self-test") {
             // Checks for the routines that live in the app rather than in MurmurCore.
             var failures = 0

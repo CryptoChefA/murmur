@@ -29,24 +29,7 @@ enum ScreenContext {
     }
 
     /// Capitalised words that are not simply the start of a sentence: mostly names.
-    static func names(in text: String, limit: Int = 24) -> [String] {
-        var found: [String] = []
-        var seen = Set<String>()
-        var sentenceStart = true
-        for raw in text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }) {
-            let token = String(raw)
-            let word = token.trimmingCharacters(in: CharacterSet.letters.inverted)
-            let startsSentence = sentenceStart
-            sentenceStart = token.hasSuffix(".") || token.hasSuffix("!") || token.hasSuffix("?") || token.hasSuffix(":")
-            guard word.count >= 3, word.count <= 24, let first = word.unicodeScalars.first,
-                  CharacterSet.uppercaseLetters.contains(first),
-                  word.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }),
-                  word != word.uppercased() || word.count <= 5, !startsSentence else { continue }
-            if seen.insert(word.lowercased()).inserted { found.append(word) }
-            if found.count >= limit { break }
-        }
-        return found
-    }
+    static func names(in text: String, limit: Int = 12) -> [String] { TextRules.likelyNames(in: text, limit: limit) }
 }
 
 /// Notices when a word Murmur typed was changed by hand shortly afterwards, and offers the
